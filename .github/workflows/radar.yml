@@ -1,0 +1,39 @@
+# Radar opoziva: posrednik izvan Cloudflarea.
+# HAPIH-ov poslužitelj odbija veze s Cloudflareovih adresa (greška 525), pa feed dohvaća GitHub Actions
+# i šalje ga na labosan (POST /api/radar-ingest), gdje se upisuje u D1 bez duplikata.
+name: Radar opoziva (HAPIH → Labosan)
+
+on:
+  schedule:
+    - cron: '17 */3 * * *'   # svaka 3 sata
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: radar
+  cancel-in-progress: false
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Dohvati RSS HAPIH-a
+        run: |
+          curl -fsS --retry 4 --retry-delay 30 --retry-all-errors --max-time 60 \
+            -A "LabosanRadar/1.0 (+https://labosan.eu/opozivi/)" \
+            -H "Accept: application/rss+xml, application/xml, text/xml" \
+            -o feed.xml "https://www.hapih.hr/kategorija/obavijesti-za-potrosace/feed/"
+          grep -q "<item" feed.xml
+          echo "Stavki u feedu: $(grep -c '<item' feed.xml)"
+
+      - name: Pošalji na Labosan
+        env:
+          TOKEN: ${{ secrets.RADAR_INGEST_TOKEN }}
+          TARGET: ${{ vars.RADAR_TARGET }}
+        run: |
+          test -n "$TOKEN" && test -n "$TARGET"
+          curl -fsS --retry 3 --retry-delay 20 --retry-all-errors --max-time 60 -X POST \
+            -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/rss+xml" \
+            --data-binary @feed.xml "$TARGET"
