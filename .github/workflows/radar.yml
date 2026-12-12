@@ -8,7 +8,8 @@ on:
     - cron: '17 */3 * * *'   # svaka 3 sata
   workflow_dispatch:
 
-permissions: {}
+permissions:
+  actions: write   # samo za keepalive (GitHub gasi zakazane workflowe u javnim repozitorijima nakon 60 dana bez aktivnosti)
 
 concurrency:
   group: radar
@@ -37,3 +38,9 @@ jobs:
           curl -fsS --retry 3 --retry-delay 20 --retry-all-errors --max-time 60 -X POST \
             -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/rss+xml" \
             --data-binary @feed.xml "$TARGET"
+
+      - name: Keepalive (sprječava automatsko gašenje rasporeda)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/radar.yml/enable"
